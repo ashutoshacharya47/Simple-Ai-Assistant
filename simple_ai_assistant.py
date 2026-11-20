@@ -13,6 +13,8 @@ client = OpenAI(
 
 messages = []
 
+MAXSTEP=5
+
 messages.append(
           {
                 "role":"system",
@@ -33,41 +35,49 @@ while True:
                   "content":user_input
             }
       )
-      
-      response = client.chat.completions.create(
-            model=os.getenv("MODEL"),
-            messages=messages,
-            tools = TOOLS
-      )
 
-      msg = response.choices[0].message
+      for step in range(MAXSTEP):
+            response = client.chat.completions.create(
+                        model=os.getenv("MODEL"),
+                        messages=messages,
+                        tools = TOOLS
+                  )
+            
+            msg = response.choices[0].message
 
-      if msg.tool_calls:
+            if not msg.tool_calls:
+                  break
+
             messages.append(msg)
 
             for tool_call in msg.tool_calls:
                   func_name = tool_call.function.name
                   func_args = json.loads(tool_call.function.arguments or  {})
 
-                  fn = FUNCTION_NAME_TO_FUNCTION_MAP[func_name]
-                  result = fn(**func_args)
+                  try:
+                        fn = FUNCTION_NAME_TO_FUNCTION_MAP[func_name]
+                        result = fn(**func_args)
+                  except Exception as e:
+                        result = f"Error while running {func_name} : {e}"
 
                   messages.append({
                         "role" : "tool",
-                        "tool_id" : "tool_call.id",
-                        "content": str(result)
+                        "tool_call.id" : tool_call.id,
+                        "content": str(result),
                   })
 
-            response = client.chat.completions.create(
-                    model=os.getenv("MODEL"),
-                    messages=messages
-                )
-            
-            msg = response.choices[0].message
+      else:
+            fallback = "Sorry, I could not finish the task within step limit."
+            messages.append({
+                  "role" : "assistant",
+                  "content" : fallback
+            })
+            print("Assistant: " + fallback)
+            continue
 
 
       messages.append({
-            "role" : "assistane",
+            "role" : "assistant",
             "content" : msg.content
       })
 

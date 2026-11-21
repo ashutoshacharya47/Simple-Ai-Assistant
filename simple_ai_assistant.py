@@ -81,5 +81,5 @@ while True:
             "content" : msg.content
       })
 
-      print("Assistant: " + msg.content)
+      print("Assistant: " + (msg.content or ""))
 

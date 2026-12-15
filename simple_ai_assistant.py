@@ -1,5 +1,6 @@
 # standard library imports
 import os
+from types import SimpleNamespace
 
 # Third-party imports
 from openai import OpenAI
@@ -24,15 +25,81 @@ MAXSTEP=5
 messages.append(
           {
                 "role":"system",
-                "content":"act as a humble ai assistant and answer in less than 50 words"
+                "content":"act as a humble ai assistant"
           }
     )
+
+def stream_chat(history):
+      stream = client.chat.completions.create(
+            model=os.getenv("MODEL"),
+            messages=history,
+            tools = TOOLS,
+            tool_choice="auto",
+            stream=True
+      )
+
+      full_response = ""
+      calls = {}
+      label_printed = False
+
+      try:
+            for chunk in stream:
+                  if not chunk.choices:
+                        continue
+
+                  delta = chunk.choices[0].delta
+
+                  if delta.content:
+                        if not label_printed:
+                              print("Assistant: ", end="", flush=True)
+                              label_printed = True
+                        print(delta.content, end="", flush=True)
+                        full_response += delta.content
+
+                  for tc in (delta.tool_calls or []):
+                        obj = calls.setdefault(tc.index, 
+                                          SimpleNamespace(id = None, function = SimpleNamespace(name = "", arguments = "")))
+
+                        if tc.id:
+                              obj.id = tc.id
+
+                        if tc.function and tc.function.name:
+                              obj.function.name += tc.function.name
+
+                        if tc.function and tc.function.arguments:
+                              obj.function.arguments += tc.function.arguments
+      except KeyboardInterrupt:
+            print("\nStream interrupted by user.")
+            calls={}
+
+      if label_printed:
+            print()
+
+      calls_list = []
+      for key in sorted(calls):
+            calls_list.append(calls[key])
+
+      return full_response , calls_list
+
+def build_tool_calls_payload(tool_calls):
+      payload = []
+      for tool_call in tool_calls:
+            tool_call_dict = {
+                  "type": "function",
+                  "id" : tool_call.id,
+                  "function" : {
+                        "name" : tool_call.function.name,
+                        "arguments" : tool_call.function.arguments
+                  },
+            }
+            payload.append(tool_call_dict)
+      return payload
 
 
 while True:
       user_input = input("\nYOU: ")
 
-      if user_input.lower() in ["exit" , "quit", "end", "bye", "see ya"]:
+      if user_input.lower() in ["exit" , "quit", "end", "bye", "see ya", "tata"]:
             break
 
       messages.append(
@@ -43,26 +110,29 @@ while True:
       )
 
       for step in range(MAXSTEP):
-            response = client.chat.completions.create(
-                        model=os.getenv("MODEL"),
-                        messages=messages,
-                        tools = TOOLS
-                  )
+            full_response , tool_calls = stream_chat(messages)
             
-            msg = response.choices[0].message
 
-            if not msg.tool_calls:
+            if not tool_calls:
+                  messages.append({
+                        "role" : "assistant",
+                        "content" : full_response
+                  })
                   break
 
-            log(f"Step {step+1}: model requested {len(msg.tool_calls)} tool calls")
+            log(f"Step {step+1}: model requested {len(tool_calls)} tool calls")
 
-            messages.append(msg)
+            messages.append({
+                  "role" : "assistant",
+                  "content" : full_response,
+                  "tool_calls" : build_tool_calls_payload(tool_calls)
+            })
 
-            for tool_call in msg.tool_calls:
+            for tool_call in tool_calls:
                   result = run_tool(tool_call)
                   messages.append({
                         "role" : "tool",
-                        "tool_call.id" : tool_call.id,
+                        "tool_call_id" : tool_call.id,
                         "content": result,
                   })
 
@@ -74,12 +144,4 @@ while True:
             })
             print("Assistant: " + fallback)
             continue
-
-
-      messages.append({
-            "role" : "assistant",
-            "content" : msg.content
-      })
-
-      print("Assistant: " + (msg.content or ""))
 

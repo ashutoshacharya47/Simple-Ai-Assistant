@@ -1,5 +1,6 @@
 from openai import OpenAI
 import os
+import json
 import numpy as np
 from dotenv import load_dotenv
 
@@ -12,6 +13,7 @@ client = OpenAI(
 
 EMBED_MODEL = os.getenv("EMBEDDING_MODEL")
 KB_FOLDER = os.getenv("KB_FOLDER")
+VECTOR_STORE_FILE = os.getenv("VECTOR_STORE_FILE")
 
 def get_embedding(text):
     response = client.embeddings.create(
@@ -111,8 +113,25 @@ def test(user_query, chunks, top_k=3):
         print(f" {r['score']:.2f} - {r['source']} - {r['size']} characters.")
         print(f"   {r['text']}\n")
 
-chunks = create_chunks()
-chunks = add_embeddings(chunks)
+def save_vector_store(chunks):
+    with open(VECTOR_STORE_FILE, "w", encoding="utf-8") as f:
+        json.dump(chunks, f, indent=4)
+
+def load_vector_store():
+    with open(VECTOR_STORE_FILE, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+chunks = []
+
+if os.path.exists(VECTOR_STORE_FILE):
+    print(f"Loading vector store from {VECTOR_STORE_FILE}")
+    chunks = load_vector_store()
+else:
+    print(f"Creating vector store from documents in {KB_FOLDER}")
+    chunks = create_chunks()
+    chunks = add_embeddings(chunks)
+    save_vector_store(chunks)
+
 
 print(f"We have embedded {len(chunks)} chunks from our knowledge base")
 
